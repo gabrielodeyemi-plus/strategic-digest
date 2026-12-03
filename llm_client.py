@@ -1,6 +1,7 @@
 """Shared LLM generation helper supporting Gemini and Anthropic."""
 
 import os
+import time
 from typing import Optional
 
 from google import genai
@@ -29,19 +30,38 @@ def generate_text(
     if provider == "gemini":
         api_key = os.environ["GEMINI_API_KEY"].lstrip("\ufeff").strip()
         client = genai.Client(api_key=api_key)
-        gemini_model = model or os.environ.get("GEMINI_MODEL", "gemini-3-flash-preview")
+        primary_model = model or os.environ.get("GEMINI_MODEL", "gemini-3-flash-preview")
+        fallback_model = os.environ.get("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite")
+        models_to_try = [primary_model]
+        if fallback_model and fallback_model != primary_model:
+            models_to_try.append(fallback_model)
+
         config_kwargs = {
             "system_instruction": system,
             "max_output_tokens": max(max_tokens, 8192),
         }
         if json_mode:
             config_kwargs["response_mime_type"] = "application/json"
-        response = client.models.generate_content(
-            model=gemini_model,
-            contents=user_prompt,
-            config=types.GenerateContentConfig(**config_kwargs),
-        )
-        return (response.text or "").strip()
+        gen_config = types.GenerateContentConfig(**config_kwargs)
+
+        last_err: Optional[Exception] = None
+        for candidate_model in models_to_try:
+            for attempt in range(3):
+                try:
+                    response = client.models.generate_content(
+                        model=candidate_model,
+                        contents=user_prompt,
+                        config=gen_config,
+                    )
+                    return (response.text or "").strip()
+                except Exception as exc:
+                    last_err = exc
+                    msg = str(exc).upper()
+                    if any(code in msg for code in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")):
+                        time.sleep(5 * (attempt + 1))
+                        continue
+                    raise
+        raise last_err  # type: ignore[misc]
 
     import anthropic
 
