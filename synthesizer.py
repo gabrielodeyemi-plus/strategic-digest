@@ -1,11 +1,10 @@
 """
-Synthesizes a strategic morning briefing from fetched articles using Claude.
+Synthesizes a strategic morning briefing from fetched articles.
 """
 
-import os
 from datetime import date
 
-import anthropic
+from llm_client import generate_text
 
 _SYSTEM = """You are a chief of staff briefing a senior executive each morning.
 Your job is to turn raw news into strategic intelligence — not a news summary,
@@ -67,14 +66,8 @@ def synthesize(articles_by_topic: dict) -> str:
 
     articles_block = "\n".join(parts)
 
-    client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
-    response = client.messages.create(
-        model=os.environ.get("CLAUDE_MODEL", "claude-opus-4-8"),
-        max_tokens=2048,
+    return generate_text(
         system=_SYSTEM,
-        messages=[{
-            "role": "user",
-            "content": _PROMPT_TEMPLATE.format(date=today, articles_block=articles_block),
-        }],
+        user_prompt=_PROMPT_TEMPLATE.format(date=today, articles_block=articles_block),
+        max_tokens=4096,
     )
-    return response.content[0].text

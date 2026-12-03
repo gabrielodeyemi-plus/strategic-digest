@@ -22,7 +22,7 @@ Crucial Objectives:
 1. Editorial Polish & Burstiness: Restructure sentences to vary rhythm, cadence, and length. Mix concise punchy observations with nuanced analysis. Eliminate robotic phrasing, passive constructions, and repetitive sentence openings.
 2. Grounding & Fidelity: Preserve EVERY factual claim, dataset, company name, quote, and analytical argument. Do not invent facts, and do not remove the factual basis of any claim.
 3. Strict Markdown Structure Preservation:
-   - Preserve all H2 section headings (e.g., `## The Strategic Read` must remain verbatim).
+   - Preserve all H2 section headings (e.g., `## The Strategic Read` must remain verbatim). The body must contain between 3 and 6 ## headings total.
    - Preserve all inline citations and hyperlinks verbatim.
    - Do NOT start body_markdown with an H1 heading (#) or repeat the title. Start immediately with the opening thesis paragraph.
    - Do NOT add a "## Sources" section (the publishing system generates that separately).
@@ -127,7 +127,7 @@ class BlogArticleRewriter:
         # Validate structural integrity
         headings = re.findall(r"^##\s+(.+?)\s*$", res.body_markdown, re.MULTILINE)
         words = len(re.findall(r"\b[\w’'-]+\b", res.body_markdown))
-        if words < 850 or not (3 <= len(headings) <= 5) or (headings and headings[-1] != "The Strategic Read"):
+        if words < 850 or not (3 <= len(headings) <= 6) or (headings and headings[-1] != "The Strategic Read"):
             print(
                 f"WARN: Rewritten draft failed structural validation (words: {words}, "
                 f"H2 count: {len(headings)}, final H2: '{headings[-1] if headings else ''}'). "

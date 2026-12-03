@@ -113,8 +113,47 @@ def sanitize_frontmatter(post_file: Path) -> None:
         print(f"Sanitized post content in {post_file.name}")
 
 
+def wait_for_network(max_wait: int = 60) -> bool:
+    """Ensure network and DNS are responsive before attempting remote git operations."""
+    import socket
+    start = time.time()
+    while time.time() - start < max_wait:
+        try:
+            socket.create_connection(("github.com", 443), timeout=5).close()
+            return True
+        except OSError:
+            print("Waiting for internet connection / DNS... (5s)")
+            time.sleep(5)
+    print("WARN: Internet connection check timed out; proceeding anyway.")
+    return False
+
+
+def git_pull_with_retry(cwd: Path, max_attempts: int = 5, delay: int = 5):
+    """Run git pull origin main with retries for transient DNS/network dropouts."""
+    for attempt in range(1, max_attempts + 1):
+        proc = run(["git", "pull", "origin", "main"], cwd=cwd, check=False)
+        if proc.returncode == 0:
+            return proc
+        err = (proc.stderr or proc.stdout).lower()
+        transient_signals = [
+            "could not resolve host",
+            "device not configured",
+            "network is unreachable",
+            "connection timed out",
+            "could not read username",
+            "ssl_error",
+        ]
+        if any(term in err for term in transient_signals):
+            print(f"Network glitch while pulling {cwd.name} (attempt {attempt}/{max_attempts}). Retrying in {delay}s...")
+            time.sleep(delay)
+            continue
+        raise RuntimeError(f"Command failed: git pull origin main\n{proc.stderr.strip() or proc.stdout.strip()}")
+    return run(["git", "pull", "origin", "main"], cwd=cwd)
+
+
 def ensure_clean_website_main():
     """Ensure personalwebsite repository is on clean main, self-healing orphaned artifacts if needed."""
+    wait_for_network()
     status = run(["git", "status", "--porcelain"], cwd=WEBSITE_DIR).stdout.strip()
     if status:
         lines = [line.strip() for line in status.splitlines() if line.strip()]
@@ -143,7 +182,7 @@ def ensure_clean_website_main():
                 "Please stash or commit them before running the publishing pipeline."
             )
     run(["git", "checkout", "main"], cwd=WEBSITE_DIR)
-    run(["git", "pull", "origin", "main"], cwd=WEBSITE_DIR)
+    git_pull_with_retry(WEBSITE_DIR)
 
 
 def publish_date(target_date: date, skip_deploy: bool = False, force_regen: bool = True) -> bool:
@@ -155,7 +194,7 @@ def publish_date(target_date: date, skip_deploy: bool = False, force_regen: bool
     # 1. Ensure website repo is on clean main
     print("--- Step 1: Syncing repositories ---")
     ensure_clean_website_main()
-    run(["git", "pull", "origin", "main"], cwd=STRATEGIC_DIGEST_DIR, check=False)
+    git_pull_with_retry(STRATEGIC_DIGEST_DIR)
 
     website_post_files = list((WEBSITE_DIR / "src" / "content" / "blog").glob(f"{iso_date}-*.md"))
     if website_post_files:
@@ -270,7 +309,7 @@ def publish_date(target_date: date, skip_deploy: bool = False, force_regen: bool
     # 7. Pull main and deploy to production
     print(f"\n--- Step 7: Pulling main and deploying to Vercel production ---")
     run(["git", "checkout", "main"], cwd=WEBSITE_DIR)
-    run(["git", "pull", "origin", "main"], cwd=WEBSITE_DIR)
+    git_pull_with_retry(WEBSITE_DIR)
     time.sleep(5)
     for attempt in range(3):
         try:

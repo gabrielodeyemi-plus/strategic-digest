@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -22,22 +23,44 @@ class TestBlogArticleRewriter(unittest.TestCase):
         mock_client = MagicMock()
         mock_client_cls.return_value = mock_client
         mock_response = MagicMock()
-        mock_response.text = '{"title": "Polished Title", "subtitle": "Polished Subtitle", "excerpt": "Polished Excerpt", "body_markdown": "## Polished Body\\n\\nNew prose."}'
+        body = (
+            "Opening thesis text with sufficient length to establish narrative.\n\n"
+            "## The Shift\n\n" + "word " * 300 + "\n\n"
+            "## The Operating Choice\n\n" + "word " * 300 + "\n\n"
+            "## The Strategic Read\n\n" + "word " * 300
+        )
+        mock_response.text = json.dumps({
+            "title": "Polished Title",
+            "subtitle": "Polished Subtitle",
+            "excerpt": "Polished Excerpt",
+            "body_markdown": body,
+        })
         mock_client.models.generate_content.return_value = mock_response
 
         rewriter = BlogArticleRewriter(provider="gemini", gemini_api_key="test-key", gemini_model="gemini-3.8-flash")
         self.assertTrue(rewriter.is_available())
         res = rewriter.rewrite("Old", "Old", "Old", "Old")
         self.assertEqual(res.title, "Polished Title")
-        self.assertEqual(res.body_markdown, "## Polished Body\n\nNew prose.")
+        self.assertEqual(res.body_markdown, body.strip())
 
     @patch("httpx.post")
     def test_openai_rewrite_success(self, mock_post):
         mock_response = MagicMock()
+        body = (
+            "Opening thesis text with sufficient length to establish narrative.\n\n"
+            "## The Shift\n\n" + "word " * 300 + "\n\n"
+            "## The Operating Choice\n\n" + "word " * 300 + "\n\n"
+            "## The Strategic Read\n\n" + "word " * 300
+        )
         mock_response.json.return_value = {
             "choices": [{
                 "message": {
-                    "content": '{"title": "OpenAI Title", "subtitle": "OpenAI Sub", "excerpt": "OpenAI Ex", "body_markdown": "## Strategic Read\\n\\nProse."}'
+                    "content": json.dumps({
+                        "title": "OpenAI Title",
+                        "subtitle": "OpenAI Sub",
+                        "excerpt": "OpenAI Ex",
+                        "body_markdown": body,
+                    })
                 }
             }]
         }
@@ -47,7 +70,7 @@ class TestBlogArticleRewriter(unittest.TestCase):
         self.assertTrue(rewriter.is_available())
         res = rewriter.rewrite("Old", "Old", "Old", "Old")
         self.assertEqual(res.title, "OpenAI Title")
-        self.assertEqual(res.body_markdown, "## Strategic Read\n\nProse.")
+        self.assertEqual(res.body_markdown, body.strip())
 
 
 if __name__ == "__main__":

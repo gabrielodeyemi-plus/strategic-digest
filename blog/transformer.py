@@ -29,6 +29,7 @@ from blog.sources import (
     strip_sources_section,
 )
 from digest_models import Digest
+from llm_client import active_provider, generate_text
 
 
 _SYSTEM = """You are the editor of a rigorous business and strategy publication.
@@ -48,8 +49,7 @@ Editorial rules:
 - Organize around the most consequential theme, not the order of source items.
 - Put context before detail and make the strategic judgment explicit.
 - Use elegant plain language, active voice, and restrained executive-level prose.
-- Include 3 to 5 descriptive section headings.
-- End with a section headed exactly "## The Strategic Read".
+- Include 2 to 4 descriptive section headings (##), followed by a final section headed exactly "## The Strategic Read" (strictly 3 to 5 total ## headings).
 - Do not write your own "Sources" or "## Sources" section. The publishing
   system appends a verified Sources section automatically from source_ids;
   a model-written one would be discarded.
@@ -111,9 +111,9 @@ Produce a JSON object with exactly these keys:
 - title: a specific, compelling headline
 - subtitle: a one-sentence dek
 - excerpt: 35 to 60 words
-- body_markdown: opening thesis paragraph, then 3 to 5 H2 sections, with the
-  final H2 exactly "The Strategic Read"; do not repeat the title, dek, byline,
-  or date in the body
+- body_markdown: opening thesis paragraph, then 2 to 4 descriptive H2 sections,
+  ending with the final H2 exactly "The Strategic Read" (strictly 3 to 5 total
+  ## headings); do not repeat the title, dek, byline, or date in the body
 - tags: 3 to 6 concise strings
 - seo_meta_description: at most 160 characters
 - slug: lowercase URL slug
@@ -144,13 +144,12 @@ class BlogArticleTransformer:
         rewriter: Optional[BlogArticleRewriter] = None,
     ):
         self.config = config
-        self.client = client or anthropic.Anthropic(
-            api_key=os.environ["ANTHROPIC_API_KEY"]
-        )
-        self.model = model or os.environ.get(
-            "BLOG_CLAUDE_MODEL",
-            os.environ.get("CLAUDE_MODEL", "claude-opus-4-8"),
-        )
+        self.client = client
+        if self.client is None and active_provider() == "anthropic":
+            self.client = anthropic.Anthropic(
+                api_key=os.environ["ANTHROPIC_API_KEY"]
+            )
+        self.model = model
         self.rewriter = rewriter or BlogArticleRewriter()
 
     def transform(
@@ -170,35 +169,49 @@ class BlogArticleTransformer:
             / self.config.website_content_dir
         )
         known_posts = known_blog_posts(website_content_dir)
-        response = self.client.messages.create(
-            model=self.model,
-            max_tokens=6500,
-            system=_SYSTEM,
-            messages=[{
-                "role": "user",
-                "content": _PROMPT.format(
-                    digest_date=digest.digest_date.isoformat(),
-                    author=self.config.author,
-                    minimum_words=self.config.minimum_words,
-                    maximum_words=self.config.maximum_words,
-                    briefing=digest.briefing,
-                    source_cards=json.dumps(cards, ensure_ascii=False, indent=2),
-                    topic_clusters="\n".join(f"- {c}" for c in TOPIC_CLUSTERS),
-                    internal_link_universe="\n".join(
-                        f"- {u}" for u in INTERNAL_LINK_TARGET_UNIVERSE
-                    ),
-                    known_posts=(
-                        "\n".join(
-                            f'- title: "{p["title"]}", url: "{p["url"]}"'
-                            for p in known_posts
-                        )
-                        or "(none yet -- return an empty list)"
-                    ),
-                    revision_notes=notes,
-                ),
-            }],
+        user_prompt = _PROMPT.format(
+            digest_date=digest.digest_date.isoformat(),
+            author=self.config.author,
+            minimum_words=self.config.minimum_words,
+            maximum_words=self.config.maximum_words,
+            briefing=digest.briefing,
+            source_cards=json.dumps(cards, ensure_ascii=False, indent=2),
+            topic_clusters="\n".join(f"- {c}" for c in TOPIC_CLUSTERS),
+            internal_link_universe="\n".join(
+                f"- {u}" for u in INTERNAL_LINK_TARGET_UNIVERSE
+            ),
+            known_posts=(
+                "\n".join(
+                    f'- title: "{p["title"]}", url: "{p["url"]}"'
+                    for p in known_posts
+                )
+                or "(none yet -- return an empty list)"
+            ),
+            revision_notes=notes,
         )
-        payload = json.loads(_response_text(response))
+        if self.client is not None:
+            response = self.client.messages.create(
+                model=self.model or os.environ.get(
+                    "BLOG_CLAUDE_MODEL",
+                    os.environ.get("CLAUDE_MODEL", "claude-opus-4-8"),
+                ),
+                max_tokens=6500,
+                system=_SYSTEM,
+                messages=[{"role": "user", "content": user_prompt}],
+            )
+            raw_text = _response_text(response)
+        else:
+            raw_text = generate_text(
+                system=_SYSTEM,
+                user_prompt=user_prompt,
+                max_tokens=8192,
+                model=self.model,
+                json_mode=True,
+            )
+            fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", raw_text, re.DOTALL)
+            if fenced:
+                raw_text = fenced.group(1).strip()
+        payload = json.loads(raw_text)
         slug = _slugify(payload["slug"] or payload["title"])
         canonical_url = f"{self.config.base_url}/blog/{slug}"
 

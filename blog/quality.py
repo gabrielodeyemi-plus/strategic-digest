@@ -11,6 +11,7 @@ from blog.config import BlogConfig
 from blog.models import BlogPost, QualityReport
 from blog.sources import extract_links, has_visible_sources, split_article_and_sources
 from digest_models import Digest
+from llm_client import generate_text
 
 
 _BANNED_PHRASES = (
@@ -91,8 +92,8 @@ class BlogQualityGate:
             issues.append("Article contains banned phrasing: " + ", ".join(found))
 
         headings = re.findall(r"^##\s+(.+?)\s*$", article_body, re.MULTILINE)
-        if not 3 <= len(headings) <= 5:
-            issues.append("Article must contain 3 to 5 H2 sections.")
+        if not 3 <= len(headings) <= 6:
+            issues.append("Article must contain 3 to 6 H2 sections.")
         if not headings or headings[-1] != "The Strategic Read":
             issues.append('Final H2 section must be "The Strategic Read".')
 
@@ -162,30 +163,33 @@ class BlogQualityGate:
         return issues
 
     def _grounding_review(self, post: BlogPost, digest: Digest) -> dict:
-        client = self.client or anthropic.Anthropic(
-            api_key=os.environ["ANTHROPIC_API_KEY"]
-        )
-        response = client.messages.create(
-            model=self.model,
-            max_tokens=1800,
-            system=_REVIEW_SYSTEM,
-            messages=[{
-                "role": "user",
-                "content": json.dumps({
-                    "digest": digest.briefing,
-                    "source_cards": digest.source_cards(),
-                    "article": {
-                        "title": post.title,
-                        "subtitle": post.subtitle,
-                        "body_markdown": post.body_markdown,
-                    },
-                }, ensure_ascii=False),
-            }],
-        )
-        text = "".join(
-            getattr(block, "text", "")
-            for block in response.content
-            if getattr(block, "type", "text") == "text"
-        ).strip()
+        review_payload = json.dumps({
+            "digest": digest.briefing,
+            "source_cards": digest.source_cards(),
+            "article": {
+                "title": post.title,
+                "subtitle": post.subtitle,
+                "body_markdown": post.body_markdown,
+            },
+        }, ensure_ascii=False)
+        if self.client is not None:
+            response = self.client.messages.create(
+                model=self.model,
+                max_tokens=1800,
+                system=_REVIEW_SYSTEM,
+                messages=[{"role": "user", "content": review_payload}],
+            )
+            text = "".join(
+                getattr(block, "text", "")
+                for block in response.content
+                if getattr(block, "type", "text") == "text"
+            ).strip()
+        else:
+            text = generate_text(
+                system=_REVIEW_SYSTEM,
+                user_prompt=review_payload,
+                max_tokens=4096,
+                json_mode=True,
+            )
         fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.DOTALL)
         return json.loads(fenced.group(1) if fenced else text)
