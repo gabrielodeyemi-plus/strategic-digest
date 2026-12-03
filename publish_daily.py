@@ -313,7 +313,7 @@ def publish_date(target_date: date, skip_deploy: bool = False, force_regen: bool
     time.sleep(5)
     for attempt in range(3):
         try:
-            run(["vercel", "--prod", "--yes"], cwd=WEBSITE_DIR, timeout=300, input_data="n\n")
+            run(["vercel", "--prod", "--yes"], cwd=WEBSITE_DIR, timeout=600, input_data="n\n")
             break
         except Exception as e:
             if attempt < 2:
