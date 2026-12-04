@@ -127,7 +127,7 @@ class BlogArticleRewriter:
         # Validate structural integrity
         headings = re.findall(r"^##\s+(.+?)\s*$", res.body_markdown, re.MULTILINE)
         words = len(re.findall(r"\b[\w’'-]+\b", res.body_markdown))
-        if words < 850 or not (3 <= len(headings) <= 6) or (headings and headings[-1] != "The Strategic Read"):
+        if words < 900 or not (3 <= len(headings) <= 6) or (headings and headings[-1] != "The Strategic Read"):
             print(
                 f"WARN: Rewritten draft failed structural validation (words: {words}, "
                 f"H2 count: {len(headings)}, final H2: '{headings[-1] if headings else ''}'). "
