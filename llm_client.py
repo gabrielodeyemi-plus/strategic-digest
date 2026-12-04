@@ -38,7 +38,7 @@ def generate_text(
 
         config_kwargs = {
             "system_instruction": system,
-            "max_output_tokens": max(max_tokens, 8192),
+            "max_output_tokens": max(max_tokens, 16384),
         }
         if json_mode:
             config_kwargs["response_mime_type"] = "application/json"

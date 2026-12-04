@@ -9,7 +9,7 @@ import anthropic
 
 from blog.config import BlogConfig
 from blog.models import BlogPost
-from blog.rewriter import BlogArticleRewriter
+from blog.rewriter import BlogArticleRewriter, sanitize_editorial_text
 from blog.seo import (
     INTERNAL_LINK_TARGET_UNIVERSE,
     MAX_INTERNAL_LINK_TARGETS,
@@ -113,7 +113,10 @@ Produce a JSON object with exactly these keys:
 - excerpt: 35 to 60 words
 - body_markdown: opening thesis paragraph, then 2 to 4 descriptive H2 sections,
   ending with the final H2 exactly "The Strategic Read" (strictly 3 to 5 total
-  ## headings); do not repeat the title, dek, byline, or date in the body
+  ## headings); do not repeat the title, dek, byline, or date in the body.
+  CRITICAL: body_markdown MUST be between {minimum_words} and {maximum_words}
+  words (aim for 1,050-1,250 words) with substantive multi-paragraph analysis
+  in every section.
 - tags: 3 to 6 concise strings
 - seo_meta_description: at most 160 characters
 - slug: lowercase URL slug
@@ -223,10 +226,10 @@ class BlogArticleTransformer:
         resolved_sources = _resolve_sources(cards, source_ids)
         minimum_required = _minimum_sources_required(digest)
 
-        title = payload["title"].strip()
-        subtitle = payload["subtitle"].strip()
-        excerpt = payload["excerpt"].strip()
-        body_markdown = payload["body_markdown"].strip()
+        title = sanitize_editorial_text(payload["title"].strip())
+        subtitle = sanitize_editorial_text(payload["subtitle"].strip())
+        excerpt = sanitize_editorial_text(payload["excerpt"].strip())
+        body_markdown = sanitize_editorial_text(payload["body_markdown"].strip())
 
         if self.rewriter and self.rewriter.is_available():
             try:
