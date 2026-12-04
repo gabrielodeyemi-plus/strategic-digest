@@ -91,13 +91,21 @@ def sanitize_frontmatter(post_file: Path) -> None:
         'url: "/blog/tag/logistics-automation"',
     )
 
-    # If strategic-intelligence tag route is linked, ensure "strategic intelligence" is in tags
-    if 'url: "/blog/tag/strategic-intelligence"' in content:
+    # Ensure any /blog/tag/<slug> linked in internal_link_targets has its matching tag in tags
+    linked_tag_slugs = re.findall(r'url:\s*["\']/blog/tag/([a-z0-9-]+)["\']', content)
+    if linked_tag_slugs:
         tag_match = re.search(r'tags:\s*\[(.*?)\]', content)
         if tag_match:
             tags_text = tag_match.group(1)
-            if "strategic intelligence" not in tags_text.lower():
-                new_tags_text = f'{tags_text}, "strategic intelligence"'
+            existing_lower = tags_text.lower()
+            added_tags = []
+            for slug in linked_tag_slugs:
+                tag_label = slug.replace("-", " ")
+                if tag_label not in existing_lower and slug not in existing_lower:
+                    added_tags.append(f'"{tag_label}"')
+                    existing_lower += f" {tag_label}"
+            if added_tags:
+                new_tags_text = f"{tags_text}, {', '.join(added_tags)}" if tags_text.strip() else ", ".join(added_tags)
                 content = content.replace(f"tags: [{tags_text}]", f"tags: [{new_tags_text}]")
 
     # Strip any leading H1 heading from article body
