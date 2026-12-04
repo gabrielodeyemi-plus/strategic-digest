@@ -409,6 +409,7 @@ def main():
         digests_dir = STRATEGIC_DIGEST_DIR / "output" / "digests"
         all_dates = sorted([f.stem for f in digests_dir.glob("*.json") if f.stem >= "2026-08-25"])
 
+        failures = []
         for d_str in all_dates:
             d = date.fromisoformat(d_str)
             # Check if already published on website
@@ -417,7 +418,16 @@ def main():
                 print(f"Skipping {d_str}: already published on website ({website_file[0].name}).")
                 continue
             print(f"\nProcessing backlog date: {d_str}")
-            publish_date(d, skip_deploy=args.skip_deploy)
+            try:
+                publish_date(d, skip_deploy=args.skip_deploy, force_regen=False)
+            except Exception as exc:
+                print(f"WARN: Backlog date {d_str} failed ({exc}); continuing to next date.")
+                failures.append((d_str, str(exc)))
+        if failures:
+            print("\nBacklog completed with failures:")
+            for d_str, err in failures:
+                print(f"  - {d_str}: {err}")
+            sys.exit(1)
     else:
         publish_date(args.date, skip_deploy=args.skip_deploy)
 
